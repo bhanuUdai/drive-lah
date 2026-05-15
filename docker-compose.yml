@@ -1,0 +1,56 @@
+services:
+  postgres:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_DB: settlement
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./settlement-service/src/db/migrations:/docker-entrypoint-initdb.d
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  payment-gateway:
+    build: ./payment-gateway-mock
+    ports:
+      - "3001:3001"
+    environment:
+      PORT: 3001
+      FAILURE_RATE: 0.15
+      MIN_DELAY_MS: 500
+      MAX_DELAY_MS: 2000
+      NODE_ENV: development
+      LOG_LEVEL: info
+
+  settlement-service:
+    build: ./settlement-service
+    ports:
+      - "3000:3000"
+    environment:
+      PORT: 3000
+      NODE_ENV: development
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: settlement
+      DB_USER: postgres
+      DB_PASSWORD: postgres
+      DB_MAX_CONNECTIONS: 10
+      GATEWAY_URL: http://payment-gateway:3001
+      GATEWAY_TIMEOUT_MS: 3000
+      GATEWAY_MAX_RETRIES: 3
+      GATEWAY_INITIAL_DELAY_MS: 200
+      LOG_LEVEL: info
+    depends_on:
+      postgres:
+        condition: service_healthy
+      payment-gateway:
+        condition: service_started
+
+volumes:
+  postgres_data:
